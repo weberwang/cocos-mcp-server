@@ -423,6 +423,14 @@ MCP 服务器提供了 **158 个工具**，按功能分为 13 个主要类别：
 }
 ```
 
+### 3.5.1 component_bind_button_click
+
+在当前编辑场景或预制体中，将 `cc.Button` 的点击事件绑定到目标组件的方法。
+
+- `nodeUuid`、`targetNodeUuid`、`componentType` 和 `handler` 为必填项。组件可使用类名或类 ID。
+- `customEventData` 可传入字符串。省略 `index` 时追加事件，重复绑定同一事件会返回原槽位。传入 `index` 时替换指定的现有槽位。
+- 可用 `component_get_components` 回读按钮的 `clickEvents`，核对目标节点、组件和方法。
+
 ### 3.6 component_attach_script
 向节点附加脚本组件
 
@@ -572,6 +580,10 @@ MCP 服务器提供了 **158 个工具**，按功能分为 13 个主要类别：
   }
 }
 ```
+
+### 4.6.1 prefab_save_prefab
+
+保存 Creator 当前独立编辑的预制体，传入 `prefabPath`，例如 `db://assets/prefabs/Enemy.prefab`。工具会核对当前编辑资源，按目标 UUID 保存并回读文件。场景中的预制体实例使用 `prefab_update_prefab` 应用修改。
 
 ### 4.7 prefab_revert_prefab
 将预制体实例恢复为原始状态

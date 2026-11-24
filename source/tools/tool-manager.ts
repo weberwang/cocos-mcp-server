@@ -15,6 +15,34 @@ export class ToolManager {
         if (this.settings.configurations.length === 0) {
             console.log('[ToolManager] No configurations found, creating default configuration...');
             this.createConfiguration('默认配置', '自动创建的默认工具配置');
+        } else {
+            this.registerEditorToolOptions();
+        }
+    }
+
+    /** 向已有配置登记同类工具，继承对应工具的启停选择并保留显式设置。 */
+    private registerEditorToolOptions(): void {
+        const additions = [
+            ['component', 'bind_button_click', 'set_component_property'],
+            ['prefab', 'save_prefab', 'update_prefab'],
+        ];
+        let changed = false;
+        for (const config of this.settings.configurations) {
+            for (const [category, name, relatedName] of additions) {
+                const related = config.tools.find(tool => tool.category === category && tool.name === relatedName);
+                const definition = this.availableTools.find(tool => tool.category === category && tool.name === name);
+                if (definition && !config.tools.some(tool => tool.category === category && tool.name === name)) {
+                    config.tools.push({ ...definition, enabled: related?.enabled ?? false });
+                    changed = true;
+                }
+            }
+        }
+        if (!changed) return;
+        try {
+            this.saveSettings();
+        } catch (error) {
+            // 写盘失败时仍保留本次会话的工具配置，避免阻断服务器启动。
+            console.warn('[ToolManager] 无法保存新增的编辑器工具配置', error);
         }
     }
 
@@ -84,8 +112,8 @@ export class ToolManager {
             // 导入所有工具类
             const { SceneTools } = require('./scene-tools');
             const { NodeTools } = require('./node-tools');
-            const { ComponentTools } = require('./component-tools');
-            const { PrefabTools } = require('./prefab-tools');
+            const { ButtonClickTools } = require('./button-click-tools');
+            const { PrefabEditTools } = require('./prefab-edit-save');
             const { ProjectTools } = require('./project-tools');
             const { DebugTools } = require('./debug-tools');
             const { PreferencesTools } = require('./preferences-tools');
@@ -101,8 +129,8 @@ export class ToolManager {
             const tools = {
                 scene: new SceneTools(),
                 node: new NodeTools(),
-                component: new ComponentTools(),
-                prefab: new PrefabTools(),
+                component: new ButtonClickTools(),
+                prefab: new PrefabEditTools(),
                 project: new ProjectTools(),
                 debug: new DebugTools(),
                 preferences: new PreferencesTools(),
@@ -422,4 +450,4 @@ export class ToolManager {
         this.saveToolManagerSettings(this.settings);
         console.log(`Backend: Settings saved to file`);
     }
-} 
+}

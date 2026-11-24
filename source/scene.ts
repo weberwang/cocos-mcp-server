@@ -4,10 +4,10 @@ import {
     hasPackedSerializedSections,
     isCompactSerializedDocument,
 } from './scene-serialization';
+import { bindButtonClickEvent } from './button-click-event';
+import { PrefabFacadeManager, PrefabSceneManager, saveFocusedPrefab } from './prefab-edit-scene';
 module.paths.push(join(Editor.App.path, 'node_modules'));
-
 declare const EditorExtends: any;
-
 /**
  * 加载 Cocos 内置 scene 包的运行时模块。
  * 内置模块位于 Creator 安装目录的 app.asar 中，不能直接用 cce: 别名时，退回到绝对路径加载。
@@ -31,7 +31,6 @@ function requireBuiltinSceneModule<T = any>(relativeModulePath: string): T {
 
     throw new Error(`Failed to load builtin scene module '${relativeModulePath}': ${errors.join(' | ')}`);
 }
-
 /**
  * 游戏视图截图所需的最小配置。
  */
@@ -40,7 +39,6 @@ interface GameViewCaptureOptions {
     width?: number;
     height?: number;
 }
-
 /**
  * 场景树里的相机候选，统一服务旧链路与 preview-play 链路。
  */
@@ -48,7 +46,6 @@ interface SceneCameraEntry {
     node: any;
     camera: any;
 }
-
 /**
  * 递归收集场景树中的 Camera 组件。
  * 这样不依赖固定节点路径，兼容运行时预览场景与编辑态场景。
@@ -76,7 +73,6 @@ function collectSceneCameraEntries(sceneRoot: any, Camera: any): SceneCameraEntr
 
     return cameraEntries;
 }
-
 /**
  * 选择最适合截图的相机，优先显式名称，其次是常见的 Camera 节点。
  */
@@ -90,7 +86,6 @@ function selectSceneCameraEntry(cameraEntries: SceneCameraEntry[], cameraName?: 
         null
     );
 }
-
 /**
  * 统一推导截图分辨率。
  * preview-play 会先设置目标分辨率，这里再用相机窗口兜底，避免拿到 1x1 纹理。
@@ -113,7 +108,6 @@ function resolveGameViewCaptureSize(cameraComponent: any, view: any, options: Ga
         ),
     };
 }
-
 /**
  * 把相机渲染到临时 RenderTexture，并读取原始 RGBA 像素。
  * 这个逻辑保持纯粹，便于复用到 legacy 与 preview-play 两条截图路径。
@@ -519,8 +513,14 @@ function resolvePackedSerializedDocument(parsedSource: any, absolutePath: string
 
     return sections[0];
 }
-
 export const methods: { [key: string]: (...any: any) => any } = {
+    bindButtonClickEvent,
+    /** 使用明确的预制体 UUID 调用原生保存，避免焦点切换后保存另一个页签。 */
+    saveFocusedPrefab(uuid: string) {
+        const manager = requireBuiltinSceneModule<{ default: PrefabSceneManager }>('manager/multi-scene').default;
+        const facade = (globalThis as typeof globalThis & { cce: { SceneFacadeManager: PrefabFacadeManager } }).cce.SceneFacadeManager;
+        return saveFocusedPrefab(uuid, manager, facade);
+    },
     /**
      * 供 scene-view 截图使用，返回 Canvas 节点矩形与当前 Scene 编辑相机信息。
      * 这样主进程拿到 scene canvas 后，才能继续精确裁切到 Canvas 节点本体区域。

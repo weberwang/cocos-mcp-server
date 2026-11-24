@@ -85,6 +85,8 @@
                 "setNodeProperty",
                 "createPrefabFromNode",
                 "setComponentProperty",
+                "bindButtonClickEvent",
+                "saveFocusedPrefab",
                 "getComponents",
                 "captureGameView",
                 "assignMaterialToRenderer",

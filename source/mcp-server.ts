@@ -4,8 +4,8 @@ import { v4 as uuidv4 } from 'uuid';
 import { MCPServerSettings, ServerStatus, MCPClient, ToolDefinition } from './types';
 import { SceneTools } from './tools/scene-tools';
 import { NodeTools } from './tools/node-tools';
-import { ComponentTools } from './tools/component-tools';
-import { PrefabTools } from './tools/prefab-tools';
+import { ButtonClickTools } from './tools/button-click-tools';
+import { PrefabEditTools } from './tools/prefab-edit-save';
 import { ProjectTools } from './tools/project-tools';
 import { DebugTools } from './tools/debug-tools';
 import { PreferencesTools } from './tools/preferences-tools';
@@ -42,8 +42,8 @@ export class MCPServer {
             console.log('[MCPServer] Initializing tools...');
             this.tools.scene = new SceneTools();
             this.tools.node = new NodeTools();
-            this.tools.component = new ComponentTools();
-            this.tools.prefab = new PrefabTools();
+            this.tools.component = new ButtonClickTools();
+            this.tools.prefab = new PrefabEditTools();
             this.tools.project = new ProjectTools();
             this.tools.debug = new DebugTools();
             this.tools.preferences = new PreferencesTools();
@@ -224,6 +224,7 @@ export class MCPServer {
             'component_get_available_components': ['component', 'get_available_components'],
             'component_attach_script': ['component', 'attach_script'],
             'component_set_component_property': ['component', 'set_component_property'],
+            'component_bind_button_click': ['component', 'bind_button_click'],
             // Prefab
             'prefab_get_prefab_list': ['prefab', 'get_prefab_list'],
             'prefab_get_prefab_info': ['prefab', 'get_prefab_info'],
@@ -233,6 +234,7 @@ export class MCPServer {
             'prefab_instantiate_prefab': ['prefab', 'instantiate_prefab'],
             'prefab_create_prefab': ['prefab', 'create_prefab'],
             'prefab_update_prefab': ['prefab', 'update_prefab'],
+            'prefab_save_prefab': ['prefab', 'save_prefab'],
             'prefab_revert_prefab': ['prefab', 'revert_prefab'],
             'prefab_restore_prefab_node': ['prefab', 'restore_prefab_node'],
             'prefab_create_from_node': ['prefab', 'create_from_node'],
