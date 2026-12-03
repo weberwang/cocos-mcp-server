@@ -2,6 +2,8 @@ import { v4 as uuidv4 } from 'uuid';
 import { ToolConfig, ToolConfiguration, ToolManagerSettings, ToolDefinition } from '../types';
 import * as fs from 'fs';
 import * as path from 'path';
+import { BUILD_TOOL_NAMES } from './build-platforms';
+import { PROJECT_SETTINGS_WRITE_NAMES } from './project-settings-tools';
 
 export class ToolManager {
     private settings: ToolManagerSettings;
@@ -25,14 +27,19 @@ export class ToolManager {
         const additions = [
             ['component', 'bind_button_click', 'set_component_property'],
             ['prefab', 'save_prefab', 'update_prefab'],
+            ...Object.values(BUILD_TOOL_NAMES).map(name => ['project', name, 'build_project']),
+            ...PROJECT_SETTINGS_WRITE_NAMES.map(name => ['project', name]),
+            ...['get_design_resolution', 'get_render_layers', 'get_preview_info'].map(name => ['project', name, 'get_project_settings']),
+            ['assetAdvanced', 'query_asset_meta', 'get_asset_dependencies'],
         ];
         let changed = false;
         for (const config of this.settings.configurations) {
             for (const [category, name, relatedName] of additions) {
-                const related = config.tools.find(tool => tool.category === category && tool.name === relatedName);
+                // 为已有配置补登记写工具时，保持只读配置的原有能力范围。
+                const related = relatedName && config.tools.find(tool => tool.category === category && tool.name === relatedName);
                 const definition = this.availableTools.find(tool => tool.category === category && tool.name === name);
                 if (definition && !config.tools.some(tool => tool.category === category && tool.name === name)) {
-                    config.tools.push({ ...definition, enabled: related?.enabled ?? false });
+                    config.tools.push({ ...definition, enabled: !!(related && related.enabled) });
                     changed = true;
                 }
             }

@@ -157,8 +157,19 @@ export class AssetAdvancedTools implements ToolExecutor {
                 }
             },
             {
+                name: 'query_asset_meta',
+                description: 'Read native AssetDB metadata including actual sub-assets',
+                inputSchema: {
+                    type: 'object',
+                    properties: {
+                        urlOrUUID: { type: 'string', description: 'Asset URL or UUID', minLength: 1 }
+                    },
+                    required: ['urlOrUUID']
+                }
+            },
+            {
                 name: 'get_asset_dependencies',
-                description: 'Get asset dependency tree',
+                description: 'Get direct AssetDB dependencies, direct users, or both',
                 inputSchema: {
                     type: 'object',
                     properties: {
@@ -269,6 +280,8 @@ export class AssetAdvancedTools implements ToolExecutor {
                 return await this.batchDeleteAssets(args.urls);
             case 'validate_asset_references':
                 return await this.validateAssetReferences(args.directory);
+            case 'query_asset_meta':
+                return await this.queryAssetMeta(args.urlOrUUID);
             case 'get_asset_dependencies':
                 return await this.getAssetDependencies(args.urlOrUUID, args.direction);
             case 'get_unused_assets':
@@ -547,14 +560,22 @@ export class AssetAdvancedTools implements ToolExecutor {
         });
     }
 
-    private async getAssetDependencies(urlOrUUID: string, direction: string = 'dependencies'): Promise<ToolResponse> {
-        return new Promise((resolve) => {
-            // Note: This would require scene analysis or additional APIs not available in current documentation
-            resolve({
-                success: false,
-                error: 'Asset dependency analysis requires additional APIs not available in current Cocos Creator MCP implementation. Consider using the Editor UI for dependency analysis.'
-            });
-        });
+    /** 返回编辑器的原始元数据，供调用方识别已导入的子资源。 */
+    private async queryAssetMeta(urlOrUUID: string): Promise<ToolResponse> {
+        try {
+            return { success: true, data: await AssetDB.queryAssetMeta(urlOrUUID) };
+        } catch (error: any) {
+            return { success: false, error: error instanceof Error ? error.message : String(error) };
+        }
+    }
+
+    /** 基于 AssetDB 的直接引用关系返回查询结果。 */
+    private async getAssetDependencies(urlOrUUID: string, direction: 'dependencies' | 'dependents' | 'both' = 'dependencies'): Promise<ToolResponse> {
+        try {
+            return { success: true, data: await AssetDB.queryAssetReferences(urlOrUUID, direction) };
+        } catch (error: any) {
+            return { success: false, error: error instanceof Error ? error.message : String(error) };
+        }
     }
 
     private async getUnusedAssets(directory: string = 'db://assets', excludeDirectories: string[] = []): Promise<ToolResponse> {

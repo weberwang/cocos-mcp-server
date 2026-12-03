@@ -288,6 +288,64 @@ export async function queryUuid(url: string): Promise<string | null> {
     return null;
 }
 
+/** 使用编辑器资源数据库解析输入，避免把文件名或猜测的子资源后缀当作资源身份。 */
+async function resolveNativeAssetUuid(urlOrUUID: string): Promise<string> {
+    if (typeof urlOrUUID !== 'string' || !urlOrUUID.trim()) {
+        throw new Error('资源 URL 或 UUID 不能为空');
+    }
+    const input = urlOrUUID.trim();
+    const uuid = input.startsWith('db://')
+        ? await Editor.Message.request('asset-db', 'query-uuid', input)
+        : input;
+    if (typeof uuid !== 'string' || !uuid.trim()) {
+        throw new Error(`资源 UUID 不存在或尚未导入：${input}`);
+    }
+    return uuid;
+}
+
+/** 读取 Creator 管理的真实元数据及子资源映射。 */
+export async function queryAssetMeta(urlOrUUID: string): Promise<Record<string, unknown>> {
+    const uuid = await resolveNativeAssetUuid(urlOrUUID);
+    const meta = await Editor.Message.request('asset-db', 'query-asset-meta', uuid);
+    if (!meta || typeof meta !== 'object' || Array.isArray(meta)) {
+        throw new Error(`资源元数据不存在或尚未导入：${uuid}`);
+    }
+    return meta as unknown as Record<string, unknown>;
+}
+
+/** 查询指定资源的直接依赖、直接引用方或两者。 */
+export async function queryAssetReferences(
+    urlOrUUID: string,
+    direction: 'dependencies' | 'dependents' | 'both' = 'dependencies'
+): Promise<{ uuid: string; direction: string; scope: 'direct'; dependencies?: string[]; dependents?: string[] }> {
+    if (!['dependencies', 'dependents', 'both'].includes(direction)) {
+        throw new Error('资源引用方向无效');
+    }
+    const uuid = await resolveNativeAssetUuid(urlOrUUID);
+    const info = await Editor.Message.request('asset-db', 'query-asset-info', uuid);
+    if (!info) throw new Error(`资源不存在或尚未导入：${uuid}`);
+
+    /** 读取原生直接引用列表，包含资源与脚本；不把异常结果解释为空列表。 */
+    const readReferences = async (message: 'query-asset-dependencies' | 'query-asset-users'): Promise<string[]> => {
+        const result = await (Editor.Message.request as any)('asset-db', message, uuid, 'all');
+        if (!Array.isArray(result) || result.some((item) => typeof item !== 'string')) {
+            throw new Error(`资源引用查询返回无效结果：${message}`);
+        }
+        return result;
+    };
+
+    const result: { uuid: string; direction: string; scope: 'direct'; dependencies?: string[]; dependents?: string[] } = {
+        uuid, direction, scope: 'direct',
+    };
+    if (direction === 'dependencies' || direction === 'both') {
+        result.dependencies = await readReferences('query-asset-dependencies');
+    }
+    if (direction === 'dependents' || direction === 'both') {
+        result.dependents = await readReferences('query-asset-users');
+    }
+    return result;
+}
+
 /**
  * Resolve URL from UUID (replaces broken 'query-url' IPC).
  */
@@ -624,6 +682,8 @@ export default {
     queryAssets,
     queryAssetInfo,
     queryUuid,
+    queryAssetMeta,
+    queryAssetReferences,
     queryUrl,
     createAsset,
     deleteAsset,

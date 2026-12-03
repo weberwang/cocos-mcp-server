@@ -1,5 +1,10 @@
 import { ToolDefinition, ToolResponse, ToolExecutor } from '../types';
 
+/** 读取当前 Creator 实例的服务器监听端口。 */
+export async function queryEditorServerPort(): Promise<number> {
+    return Editor.Message.request('server', 'query-port');
+}
+
 export class ServerTools implements ToolExecutor {
     getTools(): ToolDefinition[] {
         return [
@@ -115,7 +120,7 @@ export class ServerTools implements ToolExecutor {
 
     private async queryServerPort(): Promise<ToolResponse> {
         return new Promise((resolve) => {
-            Editor.Message.request('server', 'query-port').then((port: number) => {
+            queryEditorServerPort().then((port: number) => {
                 resolve({
                     success: true,
                     data: {

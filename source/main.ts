@@ -20,15 +20,48 @@ function getRuntimeModules(): RuntimeModules {
     return runtimeModules;
 }
 
+/** 配置变动或服务重建后，立即把当前工具开关同步到唯一服务实例。 */
+function syncEnabledTools(): void {
+    if (mcpServer) mcpServer.updateEnabledTools(toolManager ? toolManager.getEnabledTools() : []);
+}
+
+/** 把编辑器广播交给当前服务，服务重建后不保留旧实例引用。 */
+function forwardEditorBroadcast(messageType: string, ...args: unknown[]): void {
+    if (mcpServer?.getStatus().running) mcpServer.receiveEditorBroadcast(messageType, ...args);
+}
+
 export const methods: { [key: string]: (...any: any) => any } = {
+    /** 接收编辑器准备好场景的通知。 */
+    onSceneReady(...args: unknown[]) { forwardEditorBroadcast('scene:ready', ...args); },
+    /** 接收编辑器关闭场景的通知。 */
+    onSceneClose(...args: unknown[]) { forwardEditorBroadcast('scene:close', ...args); },
+    /** 接收光照探针编辑模式变更。 */
+    onLightProbeEditModeChanged(...args: unknown[]) { forwardEditorBroadcast('scene:light-probe-edit-mode-changed', ...args); },
+    /** 接收光照探针包围盒编辑模式变更。 */
+    onLightProbeBoundingBoxEditModeChanged(...args: unknown[]) { forwardEditorBroadcast('scene:light-probe-bounding-box-edit-mode-changed', ...args); },
+    /** 接收资源数据库就绪通知。 */
+    onAssetDbReady(...args: unknown[]) { forwardEditorBroadcast('asset-db:ready', ...args); },
+    /** 接收资源数据库关闭通知。 */
+    onAssetDbClose(...args: unknown[]) { forwardEditorBroadcast('asset-db:close', ...args); },
+    /** 接收资源新增通知。 */
+    onAssetAdded(...args: unknown[]) { forwardEditorBroadcast('asset-db:asset-add', ...args); },
+    /** 接收资源变更通知。 */
+    onAssetChanged(...args: unknown[]) { forwardEditorBroadcast('asset-db:asset-change', ...args); },
+    /** 接收资源删除通知。 */
+    onAssetDeleted(...args: unknown[]) { forwardEditorBroadcast('asset-db:asset-delete', ...args); },
+    /** 接收构建工作进程就绪通知。 */
+    onBuildWorkerReady(...args: unknown[]) { forwardEditorBroadcast('build-worker:ready', ...args); },
+    /** 接收构建工作进程关闭通知。 */
+    onBuildWorkerClosed(...args: unknown[]) { forwardEditorBroadcast('build-worker:closed', ...args); },
+
     openPanel() {
         Editor.Panel.open('cocos-mcp-server');
     },
 
+    /** 启动当前服务前同步配置，防止使用失效的工具列表。 */
     async startServer() {
         if (mcpServer) {
-            const enabledTools = toolManager.getEnabledTools();
-            mcpServer.updateEnabledTools(enabledTools);
+            syncEnabledTools();
             await mcpServer.start();
         } else {
             console.warn('[MCP] mcpServer is not initialized');
@@ -52,6 +85,7 @@ export const methods: { [key: string]: (...any: any) => any } = {
         };
     },
 
+    /** 重建服务时先恢复工具开关，再允许服务监听请求。 */
     async updateSettings(settings: MCPServerSettings) {
         const { MCPServer } = getRuntimeModules();
         saveSettings(settings);
@@ -60,6 +94,7 @@ export const methods: { [key: string]: (...any: any) => any } = {
             await new Promise((resolve) => setTimeout(resolve, 100));
         }
         mcpServer = new MCPServer(settings);
+        syncEnabledTools();
         await mcpServer.start();
         return { success: true, port: settings.port, running: true };
     },
@@ -68,13 +103,14 @@ export const methods: { [key: string]: (...any: any) => any } = {
         return mcpServer ? mcpServer.getAvailableTools() : [];
     },
 
+    /** 返回与当前开关一致的工具列表。 */
     getFilteredToolsList() {
         if (!mcpServer) {
             return [];
         }
 
         const enabledTools = toolManager.getEnabledTools();
-        mcpServer.updateEnabledTools(enabledTools);
+        syncEnabledTools();
 
         return mcpServer.getFilteredTools(enabledTools);
     },
@@ -91,41 +127,51 @@ export const methods: { [key: string]: (...any: any) => any } = {
         return toolManager.getToolManagerState();
     },
 
+    /** 新配置会成为当前配置，创建后同步服务。 */
     async createToolConfiguration(name: string, description?: string) {
         try {
             const config = toolManager.createConfiguration(name, description);
+            syncEnabledTools();
             return { success: true, id: config.id, config };
         } catch (error: any) {
             throw new Error(`Create configuration failed: ${error.message}`);
         }
     },
 
+    /** 更新配置后重新读取当前选择，确保开关即时生效。 */
     async updateToolConfiguration(configId: string, updates: any) {
         try {
-            return toolManager.updateConfiguration(configId, updates);
+            const config = toolManager.updateConfiguration(configId, updates);
+            syncEnabledTools();
+            return config;
         } catch (error: any) {
             throw new Error(`Update configuration failed: ${error.message}`);
         }
     },
 
+    /** 删除当前配置可能切换到其他配置，需重新同步。 */
     async deleteToolConfiguration(configId: string) {
         try {
             toolManager.deleteConfiguration(configId);
+            syncEnabledTools();
             return { success: true };
         } catch (error: any) {
             throw new Error(`Delete configuration failed: ${error.message}`);
         }
     },
 
+    /** 切换配置后立即更新已有服务实例。 */
     async setCurrentToolConfiguration(configId: string) {
         try {
             toolManager.setCurrentConfiguration(configId);
+            syncEnabledTools();
             return { success: true };
         } catch (error: any) {
             throw new Error(`Set current configuration failed: ${error.message}`);
         }
     },
 
+    /** 修改单项工具开关并同步服务。 */
     async updateToolStatus(category: string, toolName: string, enabled: boolean) {
         try {
             const currentConfig = toolManager.getCurrentConfiguration();
@@ -135,10 +181,7 @@ export const methods: { [key: string]: (...any: any) => any } = {
 
             toolManager.updateToolStatus(currentConfig.id, category, toolName, enabled);
 
-            if (mcpServer) {
-                const enabledTools = toolManager.getEnabledTools();
-                mcpServer.updateEnabledTools(enabledTools);
-            }
+            syncEnabledTools();
 
             return { success: true };
         } catch (error: any) {
@@ -146,6 +189,7 @@ export const methods: { [key: string]: (...any: any) => any } = {
         }
     },
 
+    /** 批量修改工具开关并同步服务。 */
     async updateToolStatusBatch(updates: any[]) {
         try {
             console.log('[Main] updateToolStatusBatch called with updates count:', updates ? updates.length : 0);
@@ -157,10 +201,7 @@ export const methods: { [key: string]: (...any: any) => any } = {
 
             toolManager.updateToolStatusBatch(currentConfig.id, updates);
 
-            if (mcpServer) {
-                const enabledTools = toolManager.getEnabledTools();
-                mcpServer.updateEnabledTools(enabledTools);
-            }
+            syncEnabledTools();
 
             return { success: true };
         } catch (error: any) {
@@ -202,6 +243,7 @@ export const methods: { [key: string]: (...any: any) => any } = {
     },
 };
 
+/** 加载插件并以当前工具配置启动服务。 */
 export function load() {
     console.log('Cocos MCP Server extension loaded');
 
@@ -227,8 +269,7 @@ export function load() {
     const settings = readSettings();
     mcpServer = new MCPServer(settings);
 
-    const enabledTools = toolManager.getEnabledTools();
-    mcpServer.updateEnabledTools(enabledTools);
+    syncEnabledTools();
 
     mcpServer.start().catch((err) => {
         console.error('Failed to auto-start MCP server:', err);

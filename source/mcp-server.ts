@@ -20,10 +20,17 @@ import { EditorTools } from './tools/editor-tools';
 import { BatchTools } from './tools/batch-tools';
 import { ManageTools, getEnabledCategories } from './tools/tool-groups';
 import { MaterialTools } from './tools/material-tools';
+import { BUILD_TOOL_NAMES } from './tools/build-platforms';
+import { PROJECT_SETTINGS_WRITE_NAMES } from './tools/project-settings-tools';
 
 // 统一维护插件对外暴露的版本号，避免状态接口、能力接口和握手信息各自漂移。
-const MCP_SERVER_VERSION = '1.5.2';
+const MCP_SERVER_VERSION = '1.6.0';
+/** 工程导出工具必须同时遵守工具配置和工具组开关。 */
+const PROJECT_BUILD_TOOLS = new Set(Object.values(BUILD_TOOL_NAMES).map(name => `project_${name}`));
+/** 项目设置写工具沿用配置与工具组开关。 */
+const PROJECT_SETTINGS_WRITE_TOOLS = new Set(PROJECT_SETTINGS_WRITE_NAMES.map(name => `project_${name}`));
 
+/** 对外提供 MCP 连接、工具发现与受控分发。 */
 export class MCPServer {
     private settings: MCPServerSettings;
     private httpServer: http.Server | null = null;
@@ -31,6 +38,7 @@ export class MCPServer {
     private tools: Record<string, any> = {};
     private toolsList: ToolDefinition[] = [];
     private enabledTools: any[] = []; // 存储启用的工具列表
+    private enabledToolsConfigured = false;
 
     constructor(settings: MCPServerSettings) {
         this.settings = settings;
@@ -99,6 +107,7 @@ export class MCPServer {
         }
     }
 
+    /** 按当前工具组与配置生成可发现的工具列表。 */
     private setupTools(): void {
         this.toolsList = [];
         const enabledCats = getEnabledCategories();
@@ -139,6 +148,12 @@ export class MCPServer {
             }
         }
         
+        // 显式空配置不能让工程导出或项目设置写工具因通用回退而重新出现。
+        if (this.enabledToolsConfigured) {
+            const names = new Set(this.enabledTools.map(tool => `${tool.category}_${tool.name}`));
+            this.toolsList = this.toolsList.filter(tool => names.has(tool.name) ||
+                (!PROJECT_BUILD_TOOLS.has(tool.name) && !PROJECT_SETTINGS_WRITE_TOOLS.has(tool.name)));
+        }
         console.log(`[MCPServer] Setup tools: ${this.toolsList.length} tools available (active groups: ${[...enabledCats].join(', ')})`);
     }
 
@@ -151,7 +166,16 @@ export class MCPServer {
         return this.toolsList.filter(tool => enabledToolNames.has(tool.name));
     }
 
+    /** 将请求分发给对应工具，并检查工程导出工具的可用状态。 */
     public async executeToolCall(toolName: string, args: any): Promise<any> {
+        // 工具发现不是执行权限；防止直接构造请求绕过本组构建工具的开关。
+        if (PROJECT_BUILD_TOOLS.has(toolName) && (!getEnabledCategories().has('project') || !this.toolsList.some(tool => tool.name === toolName))) {
+            return { success: false, error: '构建工具未启用' };
+        }
+        if (PROJECT_SETTINGS_WRITE_TOOLS.has(toolName) &&
+            (!getEnabledCategories().has('project') || (this.enabledToolsConfigured && !this.toolsList.some(tool => tool.name === toolName)))) {
+            return { success: false, error: '项目设置写工具未启用' };
+        }
         // Apply category aliases: asset.* → project.* or assetAdvanced.*
         const aliasMap: Record<string, [string, string]> = {
             'asset_get_info': ['project', 'get_asset_info'],
@@ -290,9 +314,16 @@ export class MCPServer {
         return this.toolsList;
     }
 
+    /** 将扩展注册的编辑器广播交给当前 MCP 实例。 */
+    public receiveEditorBroadcast(messageType: string, ...args: unknown[]): void {
+        this.tools.broadcast?.receiveEditorBroadcast(messageType, ...args);
+    }
+
+    /** 保存显式工具开关并刷新可发现列表。 */
     public updateEnabledTools(enabledTools: any[]): void {
         console.log(`[MCPServer] Updating enabled tools: ${enabledTools.length} tools`);
         this.enabledTools = enabledTools;
+        this.enabledToolsConfigured = true;
         this.setupTools(); // 重新设置工具列表
     }
 

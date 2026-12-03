@@ -3,10 +3,19 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { getPageArgs, paginate } from '../paging';
 import * as AssetDB from '../asset-db-wrapper';
+import { BUILD_TOOL_NAMES } from './build-platforms';
+import { ProjectBuildTools } from './project-build-tools';
+import { ProjectSettingsTools } from './project-settings-tools';
 
+/** 管理项目资源以及各平台工程的导出工具。 */
 export class ProjectTools implements ToolExecutor {
+    private readonly projectBuild = new ProjectBuildTools();
+    private readonly projectSettings = new ProjectSettingsTools();
+    /** 列出项目工具，并合并工程导出、项目设置和预览工具。 */
     getTools(): ToolDefinition[] {
         return [
+            ...this.projectBuild.getTools(),
+            ...this.projectSettings.getTools(),
             {
                 name: 'run_project',
                 description: 'Run the project in preview mode',
@@ -24,7 +33,7 @@ export class ProjectTools implements ToolExecutor {
             },
             {
                 name: 'build_project',
-                description: 'Build the project',
+                description: 'Open the build panel; use export_android_project or export_platform_project to queue an export',
                 inputSchema: {
                     type: 'object',
                     properties: {
@@ -132,7 +141,7 @@ export class ProjectTools implements ToolExecutor {
             },
             {
                 name: 'get_build_settings',
-                description: 'Get build settings - shows current limitations',
+                description: 'Read builder worker readiness; use the export status tools for individual build tasks',
                 inputSchema: {
                     type: 'object',
                     properties: {}
@@ -373,7 +382,7 @@ export class ProjectTools implements ToolExecutor {
             },
             {
                 name: 'get_asset_details',
-                description: 'Get detailed asset information including spriteFrame sub-assets',
+                description: 'Get detailed asset information including AssetDB sub-assets',
                 inputSchema: {
                     type: 'object',
                     properties: {
@@ -393,8 +402,18 @@ export class ProjectTools implements ToolExecutor {
         ];
     }
 
+    /** 将构建和设置请求交给各自的实现，保留项目工具的统一入口。 */
     async execute(toolName: string, args: any): Promise<ToolResponse> {
+        if (Object.values(BUILD_TOOL_NAMES).some(name => name === toolName)) {
+            return this.projectBuild.execute(toolName, args);
+        }
         switch (toolName) {
+            case 'get_design_resolution':
+            case 'set_design_resolution':
+            case 'get_render_layers':
+            case 'set_user_layer':
+            case 'get_preview_info':
+                return await this.projectSettings.execute(toolName, args);
             case 'run_project':
                 return await this.runProject(args.platform);
             case 'build_project':
@@ -487,8 +506,7 @@ export class ProjectTools implements ToolExecutor {
                 buildPath: `build/${args.platform}`
             };
 
-            // Note: Builder module only supports 'open' and 'query-worker-ready'
-            // Building requires manual interaction through the build panel
+            // 原有入口仅打开面板，导出任务统一由工程导出工具提交。
             Editor.Message.request('builder', 'open').then(() => {
                 resolve({
                     success: true,
@@ -640,14 +658,17 @@ export class ProjectTools implements ToolExecutor {
                     success: true,
                     data: {
                         builderReady: ready,
-                        message: 'Build settings are limited in MCP plugin environment',
+                        message: 'This tool reports worker readiness only',
                         availableActions: [
                             'Open build panel with open_build_panel',
                             'Check builder status with check_builder_status',
                             'Start preview server with start_preview_server',
-                            'Stop preview server with stop_preview_server'
+                            'Stop preview server with stop_preview_server',
+                            'Export Android project with export_android_project',
+                            'Export other platforms with export_platform_project',
+                            'Query export tasks with get_android_build_status or get_platform_build_status'
                         ],
-                        limitation: 'Full build configuration requires direct Editor UI access'
+                        limitation: 'This tool does not report build task status'
                     }
                 });
             }).catch((err: Error) => {
@@ -829,68 +850,39 @@ export class ProjectTools implements ToolExecutor {
         });
     }
     
+    /** 将 AssetDB 记录的子资源关联到已知资源，使用实际身份和 URL。 */
     private async getAssetDetails(assetPath: string, includeSubAssets: boolean = true): Promise<ToolResponse> {
-        return new Promise(async (resolve) => {
-            try {
-                // Get basic asset info
-                const assetInfoResponse = await this.getAssetInfo(assetPath);
-                if (!assetInfoResponse.success) {
-                    resolve(assetInfoResponse);
-                    return;
-                }
-                
-                const assetInfo = assetInfoResponse.data;
-                const detailedInfo: any = {
-                    ...assetInfo,
-                    subAssets: []
-                };
-                
-                if (includeSubAssets && assetInfo) {
-                    // For image assets, try to get spriteFrame and texture sub-assets
-                    if (assetInfo.type === 'cc.ImageAsset' || assetPath.match(/\.(png|jpg|jpeg|gif|tga|bmp|psd)$/i)) {
-                        // Generate common sub-asset UUIDs
-                        const baseUuid = assetInfo.uuid;
-                        const possibleSubAssets = [
-                            { type: 'spriteFrame', uuid: `${baseUuid}@f9941`, suffix: '@f9941' },
-                            { type: 'texture', uuid: `${baseUuid}@6c48a`, suffix: '@6c48a' },
-                            { type: 'texture2D', uuid: `${baseUuid}@6c48a`, suffix: '@6c48a' }
-                        ];
-                        
-                        for (const subAsset of possibleSubAssets) {
-                            try {
-                                // Try to get URL for the sub-asset to verify it exists
-                                const subAssetUrl = await Editor.Message.request('asset-db', 'query-url', subAsset.uuid);
-                                if (subAssetUrl) {
-                                    detailedInfo.subAssets.push({
-                                        type: subAsset.type,
-                                        uuid: subAsset.uuid,
-                                        url: subAssetUrl,
-                                        suffix: subAsset.suffix
-                                    });
-                                }
-                            } catch {
-                                // Sub-asset doesn't exist, skip it
-                            }
-                        }
-                    }
-                }
-                
-                resolve({
-                    success: true,
-                    data: {
-                        assetPath,
-                        includeSubAssets,
-                        ...detailedInfo,
-                        message: `Asset details retrieved. Found ${detailedInfo.subAssets.length} sub-assets.`
-                    }
-                });
-                
-            } catch (error: any) {
-                resolve({
-                    success: false,
-                    error: `Failed to get asset details: ${error.message}`
-                });
+        try {
+            const result = await this.getAssetInfo(assetPath);
+            if (!result.success) return result;
+            const asset = result.data as AssetInfo;
+            const subAssets = includeSubAssets && !asset.isDirectory ? await this.readSubAssets(asset.uuid || assetPath) : [];
+            return { success: true, data: { assetPath, includeSubAssets, ...asset, subAssets, message: `Asset details retrieved. Found ${subAssets.length} sub-assets.` } };
+        } catch (error) {
+            return { success: false, error: `读取资源详情失败：${error instanceof Error ? error.message : String(error)}` };
+        }
+    }
+
+    /** 子资源尚未登记 URL 时保留其原生 UUID 和导入状态。 */
+    private async readSubAssets(urlOrUuid: string) {
+        const meta = await AssetDB.queryAssetMeta(urlOrUuid);
+        const parentUuid = typeof meta.uuid === 'string' ? meta.uuid : urlOrUuid;
+        const entries = meta.subMetas;
+        if (!entries || typeof entries !== 'object' || Array.isArray(entries)) return [];
+        return Promise.all(Object.entries(entries).map(async ([id, child]) => {
+            if (!child || typeof child.uuid !== 'string' || !child.uuid) {
+                throw new Error(`AssetDB 子资源缺少 UUID：${id}`);
             }
-        });
+            const assetUrl = child.imported === false ? null : await Editor.Message.request('asset-db', 'query-url', child.uuid);
+            return {
+                id,
+                uuid: child.uuid,
+                type: child.importer === 'sprite-frame' ? 'spriteFrame' : child.importer,
+                importer: child.importer,
+                imported: child.imported,
+                ...(assetUrl ? { url: assetUrl } : {}),
+                ...(child.uuid.startsWith(`${parentUuid}@`) ? { suffix: child.uuid.slice(parentUuid.length) } : {}),
+            };
+        }));
     }
 }

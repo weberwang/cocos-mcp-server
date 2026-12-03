@@ -2,7 +2,7 @@
   "$schema": "./@types/schema/package/index.json",
   "package_version": 2,
   "name": "cocos-mcp-server",
-  "version": "1.5.2",
+  "version": "1.6.0",
   "author": "MinkoWang",
   "editor": ">=3.8.6",
   "description": "Cocos Creator MCP server — provides scene, node, component, asset, prefab, and debug tools via HTTP gateway and scene scripting.",
@@ -34,6 +34,61 @@
   },
   "contributions": {
     "messages": {
+      "scene:ready": {
+        "methods": [
+          "onSceneReady"
+        ]
+      },
+      "scene:close": {
+        "methods": [
+          "onSceneClose"
+        ]
+      },
+      "scene:light-probe-edit-mode-changed": {
+        "methods": [
+          "onLightProbeEditModeChanged"
+        ]
+      },
+      "scene:light-probe-bounding-box-edit-mode-changed": {
+        "methods": [
+          "onLightProbeBoundingBoxEditModeChanged"
+        ]
+      },
+      "asset-db:ready": {
+        "methods": [
+          "onAssetDbReady"
+        ]
+      },
+      "asset-db:close": {
+        "methods": [
+          "onAssetDbClose"
+        ]
+      },
+      "asset-db:asset-add": {
+        "methods": [
+          "onAssetAdded"
+        ]
+      },
+      "asset-db:asset-change": {
+        "methods": [
+          "onAssetChanged"
+        ]
+      },
+      "asset-db:asset-delete": {
+        "methods": [
+          "onAssetDeleted"
+        ]
+      },
+      "build-worker:ready": {
+        "methods": [
+          "onBuildWorkerReady"
+        ]
+      },
+      "build-worker:closed": {
+        "methods": [
+          "onBuildWorkerClosed"
+        ]
+      },
       "openPanel": {
         "methods": [
           "openPanel"
@@ -158,6 +213,8 @@
         "setNodeProperty",
         "createPrefabFromNode",
         "setComponentProperty",
+        "bindButtonClickEvent",
+        "saveFocusedPrefab",
         "getComponents",
         "captureGameView",
         "assignMaterialToRenderer",

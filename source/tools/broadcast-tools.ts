@@ -1,13 +1,26 @@
 import { ToolDefinition, ToolResponse, ToolExecutor } from '../types';
 
+/** 由扩展清单静态订阅、可供客户端选择监听的 Creator 广播。 */
+export const SUPPORTED_BROADCASTS = [
+    'build-worker:ready',
+    'build-worker:closed',
+    'scene:ready',
+    'scene:close',
+    'scene:light-probe-edit-mode-changed',
+    'scene:light-probe-bounding-box-edit-mode-changed',
+    'asset-db:ready',
+    'asset-db:close',
+    'asset-db:asset-add',
+    'asset-db:asset-change',
+    'asset-db:asset-delete',
+] as const;
+
+/** 记录当前服务实例收到且已启用的编辑器广播。 */
 export class BroadcastTools implements ToolExecutor {
-    private listeners: Map<string, Function[]> = new Map();
+    private listeners = new Set<string>(SUPPORTED_BROADCASTS);
     private messageLog: Array<{ message: string; data: any; timestamp: number }> = [];
 
-    constructor() {
-        this.setupBroadcastListeners();
-    }
-
+    /** 声明广播监听和查询工具。 */
     getTools(): ToolDefinition[] {
         return [
             {
@@ -36,7 +49,8 @@ export class BroadcastTools implements ToolExecutor {
                     properties: {
                         messageType: {
                             type: 'string',
-                            description: 'Message type to listen for'
+                            description: 'Declared Creator broadcast message to listen for',
+                            enum: [...SUPPORTED_BROADCASTS]
                         }
                     },
                     required: ['messageType']
@@ -75,6 +89,7 @@ export class BroadcastTools implements ToolExecutor {
         ];
     }
 
+    /** 将工具请求分派到当前实例的日志与监听状态。 */
     async execute(toolName: string, args: any): Promise<ToolResponse> {
         switch (toolName) {
             case 'get_broadcast_log':
@@ -92,64 +107,19 @@ export class BroadcastTools implements ToolExecutor {
         }
     }
 
-    private setupBroadcastListeners(): void {
-        // 设置预定义的重要广播消息监听
-        const importantMessages = [
-            'build-worker:ready',
-            'build-worker:closed',
-            'scene:ready',
-            'scene:close',
-            'scene:light-probe-edit-mode-changed',
-            'scene:light-probe-bounding-box-edit-mode-changed',
-            'asset-db:ready',
-            'asset-db:close',
-            'asset-db:asset-add',
-            'asset-db:asset-change',
-            'asset-db:asset-delete'
-        ];
-
-        importantMessages.forEach(messageType => {
-            this.addBroadcastListener(messageType);
+    /** 接收扩展清单转发的事件，多个参数按原始顺序保存。 */
+    receiveEditorBroadcast(messageType: string, ...args: unknown[]): void {
+        if (!this.listeners.has(messageType)) return;
+        this.messageLog.push({
+            message: messageType,
+            data: args.length <= 1 ? args[0] : args,
+            timestamp: Date.now(),
         });
+        // 保留最近记录并限制长期运行时的内存占用。
+        if (this.messageLog.length > 1000) this.messageLog = this.messageLog.slice(-500);
     }
 
-    private addBroadcastListener(messageType: string): void {
-        const listener = (data: any) => {
-            this.messageLog.push({
-                message: messageType,
-                data: data,
-                timestamp: Date.now()
-            });
-
-            // 保持日志大小在合理范围内
-            if (this.messageLog.length > 1000) {
-                this.messageLog = this.messageLog.slice(-500);
-            }
-
-            console.log(`[Broadcast] ${messageType}:`, data);
-        };
-
-        if (!this.listeners.has(messageType)) {
-            this.listeners.set(messageType, []);
-        }
-        this.listeners.get(messageType)!.push(listener);
-
-        // 注册 Editor 消息监听 - 暂时注释掉，Editor.Message API可能不支持
-        // Editor.Message.on(messageType, listener);
-        console.log(`[BroadcastTools] Added listener for ${messageType} (simulated)`);
-    }
-
-    private removeBroadcastListener(messageType: string): void {
-        const listeners = this.listeners.get(messageType);
-        if (listeners) {
-            listeners.forEach(listener => {
-                // Editor.Message.off(messageType, listener);
-                console.log(`[BroadcastTools] Removed listener for ${messageType} (simulated)`);
-            });
-            this.listeners.delete(messageType);
-        }
-    }
-
+    /** 返回最近日志并支持按消息类型筛选。 */
     private async getBroadcastLog(limit: number = 50, messageType?: string): Promise<ToolResponse> {
         return new Promise((resolve) => {
             let filteredLog = this.messageLog;
@@ -176,11 +146,16 @@ export class BroadcastTools implements ToolExecutor {
         });
     }
 
+    /** 启用扩展清单明确声明的广播。 */
     private async listenBroadcast(messageType: string): Promise<ToolResponse> {
         return new Promise((resolve) => {
             try {
+                if (!(SUPPORTED_BROADCASTS as readonly string[]).includes(messageType)) {
+                    resolve({ success: false, error: `Unsupported broadcast: ${messageType}` });
+                    return;
+                }
                 if (!this.listeners.has(messageType)) {
-                    this.addBroadcastListener(messageType);
+                    this.listeners.add(messageType);
                     resolve({
                         success: true,
                         data: {
@@ -203,11 +178,12 @@ export class BroadcastTools implements ToolExecutor {
         });
     }
 
+    /** 暂停当前实例对指定广播的记录。 */
     private async stopListening(messageType: string): Promise<ToolResponse> {
         return new Promise((resolve) => {
             try {
                 if (this.listeners.has(messageType)) {
-                    this.removeBroadcastListener(messageType);
+                    this.listeners.delete(messageType);
                     resolve({
                         success: true,
                         data: {
@@ -230,6 +206,7 @@ export class BroadcastTools implements ToolExecutor {
         });
     }
 
+    /** 清空当前服务实例的日志。 */
     private async clearBroadcastLog(): Promise<ToolResponse> {
         return new Promise((resolve) => {
             const previousCount = this.messageLog.length;
@@ -244,11 +221,12 @@ export class BroadcastTools implements ToolExecutor {
         });
     }
 
+    /** 返回当前启用的广播主题。 */
     private async getActiveListeners(): Promise<ToolResponse> {
         return new Promise((resolve) => {
             const activeListeners = Array.from(this.listeners.keys()).map(messageType => ({
                 messageType: messageType,
-                listenerCount: this.listeners.get(messageType)?.length || 0
+                listenerCount: 1
             }));
 
             resolve({

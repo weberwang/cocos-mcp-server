@@ -4,7 +4,7 @@
 
 适用于 Cocos Creator `3.8.6+` 的 MCP（Model Context Protocol）插件。它在编辑器内启动一个本地 MCP 服务，把场景、节点、组件、资源、预制体、调试与编辑器操作暴露给 AI 客户端。
 
-当前仓库版本：`v1.5.2`
+当前仓库版本：`v1.6.0`
 
 ## 项目定位
 
@@ -16,6 +16,32 @@
 - **stdio 适配器**：把标准输入输出的 JSON-RPC 请求转发到本地 HTTP `/mcp` 端点，方便 Codex、OpenCode 等偏好 `stdio` 的客户端接入。
 
 ## 当前能力
+
+### Android 工程导出
+
+使用 `project_export_android_project` 向当前 Creator 构建队列提交任务；必填 `requestId`（ASCII 字母、数字、下划线或连字符）、`packageName` 和启动场景 UUID `startScene`。可选 `outputName` 与 `debug`。输出始终位于当前工程的 `build/` 内；已存在的输出目录不会被覆盖。工具只执行构建阶段，不执行 APK 编译、设备运行或签名。
+
+例如：`{"requestId":"android01","packageName":"com.example.game","startScene":"080ca935-c323-485a-b1c3-19736ca0a9cd"}`。返回的受理状态不表示导出已完成；使用 `project_get_android_build_status({"requestId":"android01"})` 查询实际状态。`artifactVerified` 为 `true` 仅表明 Creator 返回构建成功且 Gradle 标志文件存在，不证明工程可独立迁移或完成编译。`project_get_android_build_log({"requestId":"android01","tailLines":80})` 读取该任务有限长度的日志尾部。相同请求 ID 和参数可安全重试，不同参数会报告冲突。
+
+以上接口依赖已验证的 Creator 3.8.8 内部构建队列消息。其他小版本的可用性须重新验证；默认包名仅为调用示例，正式包名须由项目确定。
+
+### 其他平台工程导出
+
+使用 `project_export_platform_project` 提交导出任务。必填 `platform`、`requestId` 和启动场景 UUID `startScene`，可选 `outputName` 和 `debug`。Creator 必须已注册所选平台的构建扩展。
+
+| 平台 | `platform` | 专属参数及要求 |
+| --- | --- | --- |
+| 移动端 Web（H5） | `web-mobile` | 无 |
+| 桌面 Web | `web-desktop` | 无 |
+| 微信小游戏 | `wechatgame` | 填写小游戏 `appId` |
+| 抖音小游戏 | `bytedance-mini-game` | 填写小游戏 `appId` |
+| Windows | `windows` | 在 Windows 上运行 Creator |
+| iOS | `ios` | 在 macOS 上运行 Creator，填写 `packageName`（Bundle Identifier） |
+| macOS | `mac` | 在 macOS 上运行 Creator，填写 `packageName`（Bundle Identifier） |
+
+例如，导出 H5：`project_export_platform_project({"platform":"web-mobile","requestId":"h5-01","startScene":"080ca935-c323-485a-b1c3-19736ca0a9cd"})`。用相同的 `platform` 和 `requestId` 调用 `project_get_platform_build_status` 查询状态，或调用 `project_get_platform_build_log` 读取脱敏日志尾部（默认 80 行，最多 200 行）。同一平台上，相同请求 ID 和参数可重试，参数不同时会报告冲突。
+
+默认输出到工程的 `build/<platform>-mcp-<requestId>/`，已有目录不会被覆盖。Web 和小游戏产物在输出目录根，原生平台的工程在输出目录的 `proj/` 下。导出只提交构建阶段。`artifactVerified` 表示 Creator 报告构建成功且预期的标志文件存在，包括 Web 的 `index.html`、小游戏的 `game.js`、`game.json`、`project.config.json` 或原生工程的 `proj/cfg.cmake`。
 
 当前仓库中的实现重点是“把编辑器能力稳定地暴露给 AI”，主要包括：
 
@@ -397,6 +423,18 @@ http://127.0.0.1:9527/mcp
 - `batch`
 
 其中 `core` 不能被关闭。
+
+### 项目设置、资源引用和预览
+
+| MCP 工具 | 行为 |
+| --- | --- |
+| `project_get_design_resolution`、`project_set_design_resolution` | 读取和保存工程设计宽高与屏幕适配。写入要求 `width`、`height`，可选 `fitWidth`、`fitHeight`。保存后通过编辑器回读。 |
+| `project_get_render_layers`、`project_set_user_layer` | 读取用户层和排序层。以 `bit`（0 至 19）和 `name` 设置一个用户层，保留其他层。 |
+| `assetAdvanced_query_asset_meta`、`assetAdvanced_get_asset_dependencies` | 接受 `urlOrUUID`。元数据包含 AssetDB 实际返回的子资源。依赖方向可选 `dependencies`、`dependents` 或 `both`，范围为直接静态引用。 |
+| `project_get_preview_info` | 读取当前 Creator 的端口并检查已运行的浏览器预览。传入 `sceneUuid` 可指定场景。`ready` 表示场景数据可读取。 |
+| `broadcast_get_broadcast_log` | 查询编辑器发出的场景、资源及构建进程事件。启用 `server` 工具组可在工具列表中发现。 |
+
+已有工具配置会登记新工具。在已有配置中启用项目设置写工具后即可调用。
 
 ## 开发
 
